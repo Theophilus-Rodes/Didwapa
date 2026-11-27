@@ -3909,6 +3909,259 @@ app.post("/api/products/:id/report", (req, res) => {
 });
 
 
+// ==========================================
+// ADMIN CONTENT MODERATION
+// ==========================================
+
+function requireModerationAdmin(req, res, next) {
+
+  if (!req.session?.user) {
+    return res.status(401).json({
+      success: false,
+      message: "Please login as an administrator."
+    });
+  }
+
+  if (req.session.user.role !== "admin") {
+    return res.status(403).json({
+      success: false,
+      message: "Administrator access required."
+    });
+  }
+
+  next();
+}
+
+
+// ==========================================
+// GET PRODUCT AND USER REPORTS
+// ==========================================
+
+app.get(
+  "/api/admin/moderation-reports",
+  requireModerationAdmin,
+  (req, res) => {
+
+    const type = req.query.type || "product";
+
+    if (!["product", "user"].includes(type)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid report type."
+      });
+    }
+
+    const sql = `
+      SELECT
+        rm.id,
+        rm.user_id,
+        rm.report_type,
+        rm.product_id,
+        rm.reported_user_id,
+        rm.report_reason,
+        rm.message,
+        rm.report_status,
+        rm.admin_note,
+        rm.created_at,
+        rm.reviewed_at,
+
+        p.product_name,
+
+        CONCAT_WS(
+          ' ',
+          reporter.firstname,
+          reporter.lastname
+        ) AS reporter_name,
+
+        CONCAT_WS(
+          ' ',
+          reported.firstname,
+          reported.lastname
+        ) AS reported_user_name
+
+      FROM report_messages rm
+
+      LEFT JOIN products p
+        ON rm.product_id = p.id
+
+      LEFT JOIN users reporter
+        ON rm.user_id = reporter.id
+
+      LEFT JOIN users reported
+        ON rm.reported_user_id = reported.id
+
+      WHERE rm.report_type = ?
+
+      ORDER BY
+        CASE rm.report_status
+          WHEN 'pending' THEN 1
+          WHEN 'under_review' THEN 2
+          WHEN 'resolved' THEN 3
+          WHEN 'dismissed' THEN 4
+          ELSE 5
+        END ASC,
+
+        rm.created_at ASC,
+        rm.id ASC
+    `;
+
+    db.query(sql, [type], (err, results) => {
+
+      if (err) {
+
+        console.error(
+          "Admin moderation reports error:",
+          err
+        );
+
+        return res.status(500).json({
+          success: false,
+          message: "Failed to load moderation reports."
+        });
+      }
+
+      return res.json({
+        success: true,
+        reports: results
+      });
+
+    });
+
+  }
+);
+
+
+// ==========================================
+// UPDATE MODERATION REPORT STATUS
+// ==========================================
+
+app.patch(
+  "/api/admin/moderation-reports/:id",
+  requireModerationAdmin,
+  (req, res) => {
+
+    const reportId = Number(req.params.id);
+
+    const {
+      report_status,
+      admin_note
+    } = req.body || {};
+
+    const allowedStatuses = [
+      "under_review",
+      "resolved",
+      "dismissed"
+    ];
+
+    // Validate report ID
+    if (
+      !Number.isSafeInteger(reportId) ||
+      reportId <= 0
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid report ID."
+      });
+    }
+
+    // Validate moderation status
+    if (!allowedStatuses.includes(report_status)) {
+
+      return res.status(400).json({
+        success: false,
+        message: "Invalid moderation status."
+      });
+
+    }
+
+    // Validate admin notes
+    const note =
+      typeof admin_note === "string"
+        ? admin_note.trim()
+        : "";
+
+    if (note.length > 2000) {
+
+      return res.status(400).json({
+        success: false,
+        message: "Admin notes cannot exceed 2000 characters."
+      });
+
+    }
+
+    // Require notes for completed investigations
+    if (
+      ["resolved", "dismissed"].includes(report_status) &&
+      !note
+    ) {
+
+      return res.status(400).json({
+        success: false,
+        message: "Please enter your findings or action taken."
+      });
+
+    }
+
+    const updateSql = `
+      UPDATE report_messages
+
+      SET
+        report_status = ?,
+        admin_note = ?,
+        reviewed_at = NOW(),
+        read_status = 'read'
+
+      WHERE id = ?
+
+        AND report_type IN ('product', 'user')
+    `;
+
+    db.query(
+      updateSql,
+      [
+        report_status,
+        note || null,
+        reportId
+      ],
+      (err, result) => {
+
+        if (err) {
+
+          console.error(
+            "Update moderation report error:",
+            err
+          );
+
+          return res.status(500).json({
+            success: false,
+            message: "Failed to update report."
+          });
+
+        }
+
+        if (result.affectedRows === 0) {
+
+          return res.status(404).json({
+            success: false,
+            message: "Moderation report not found."
+          });
+
+        }
+
+        return res.json({
+          success: true,
+          message: "Report updated successfully.",
+          report_id: reportId,
+          report_status
+        });
+
+      }
+    );
+
+  }
+);
+
+
 ///// Report a problem route 
 app.get("/api/report/messages", (req, res) => {
   if (!req.session.user) {

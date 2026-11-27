@@ -398,6 +398,221 @@
   align-items: center;
   justify-content: center;
 }
+
+/* REPORT MODERATION STYLES */
+
+.report-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 18px;
+  padding: 10px;
+  background: white;
+  border-radius: 20px;
+  box-shadow: 0 12px 30px rgba(6,21,47,.06);
+  animation: fadeUp .5s ease;
+}
+
+.report-tab {
+  flex: 1;
+  min-width: 140px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+  color: var(--dark);
+  border-radius: 14px;
+  font-size: .85rem;
+  font-weight: 900;
+  cursor: pointer;
+  transition: .25s ease;
+}
+
+.report-tab:hover {
+  transform: translateY(-2px);
+  border-color: var(--primary);
+}
+
+.report-tab.active {
+  background: var(--dark);
+  color: white;
+  border-color: var(--dark);
+}
+
+.moderation-filter {
+  background: white;
+  padding: 14px 18px;
+  border-radius: 18px;
+  margin-bottom: 18px;
+  align-items: center;
+  gap: 15px;
+}
+
+.moderation-filter:not([hidden]) {
+  display: flex;
+}
+
+.moderation-filter label {
+  font-size: .85rem;
+  font-weight: 900;
+}
+
+.moderation-filter select {
+  padding: 11px 15px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #f8fafc;
+  color: var(--dark);
+  outline: none;
+}
+
+.moderation-card {
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 20px;
+  animation: fadeUp .4s ease;
+}
+
+.moderation-card h3 {
+  margin-bottom: 15px;
+  color: var(--dark);
+}
+
+.moderation-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin: 15px 0;
+}
+
+.moderation-field {
+  background: #f4f7fb;
+  border-radius: 12px;
+  padding: 13px;
+  overflow-wrap: anywhere;
+}
+
+.moderation-field small {
+  display: block;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.moderation-message {
+  background: #fff7ed;
+  border-left: 4px solid var(--orange);
+  padding: 15px;
+  border-radius: 10px;
+  margin: 15px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.moderation-note {
+  width: 100%;
+  min-height: 100px;
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  resize: vertical;
+  outline: none;
+  margin: 12px 0;
+}
+
+.moderation-actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.moderation-btn {
+  padding: 13px;
+  border: none;
+  border-radius: 12px;
+  color: white;
+  font-weight: 900;
+  cursor: pointer;
+  transition: .25s ease;
+}
+
+.moderation-btn:hover {
+  transform: translateY(-2px);
+  opacity: .9;
+}
+
+.moderation-btn:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.btn-review {
+  background: #d97706;
+}
+
+.btn-view {
+  background: var(--dark);
+}
+
+.btn-resolve {
+  background: #16a34a;
+}
+
+.btn-dismiss {
+  background: #64748b;
+}
+
+.report-status {
+  display: inline-block !important;
+  width: fit-content;
+  padding: 5px 10px;
+  border-radius: 20px;
+  font-size: .72rem !important;
+  font-weight: 900;
+  margin: 7px 0;
+}
+
+.status-pending {
+  background: #fee2e2;
+  color: #b91c1c !important;
+}
+
+.status-under_review {
+  background: #fef3c7;
+  color: #92400e !important;
+}
+
+.status-resolved {
+  background: #dcfce7;
+  color: #166534 !important;
+}
+
+.status-dismissed {
+  background: #e5e7eb;
+  color: #475569 !important;
+}
+
+.reply-area[hidden] {
+  display: none;
+}
+
+@media(max-width: 480px) {
+  .report-tab {
+    min-width: 100%;
+  }
+
+  .moderation-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .moderation-card {
+    padding: 14px;
+  }
+
+  .moderation-filter {
+    flex-wrap: wrap;
+  }
+}
   </style>
 </head>
 
@@ -419,10 +634,51 @@
     <p>View complaints, support requests, and reply users directly from the admin dashboard.</p>
   </div>
 
+<div class="report-tabs">
+
+  <button
+    class="report-tab active"
+    data-type="support"
+    onclick="switchReportType('support')">
+    💬 Support Messages
+  </button>
+
+  <button
+    class="report-tab"
+    data-type="product"
+    onclick="switchReportType('product')">
+    ⚑ Product Reports
+  </button>
+
+  <button
+    class="report-tab"
+    data-type="user"
+    onclick="switchReportType('user')">
+    👤 User Reports
+  </button>
+
+</div>
+
+<div class="moderation-filter" id="moderationFilter" hidden>
+
+  <label for="reportStatusFilter">Report Status</label>
+
+  <select id="reportStatusFilter" onchange="filterUsers()">
+    <option value="all">All Reports</option>
+    <option value="pending">Pending</option>
+    <option value="under_review">Under Review</option>
+    <option value="resolved">Resolved</option>
+    <option value="dismissed">Dismissed</option>
+  </select>
+
+</div>
+
   <section class="layout">
 
     <aside class="panel">
-      <div class="panel-head">Users With Reports</div>
+      <div class="panel-head" id="reportPanelTitle">
+  Support Conversations
+</div>
 
       <div class="search-box">
         <input type="text" id="searchInput" placeholder="Search user..." oninput="filterUsers()">
@@ -446,7 +702,7 @@
         <div class="empty">No conversation selected.</div>
       </div>
 
-      <div class="reply-area">
+  <div class="reply-area" id="replyArea">
         <textarea id="replyInput" placeholder="Type admin reply..."></textarea>
         <button class="send-btn" onclick="sendReply()">➤</button>
       </div>
@@ -456,246 +712,1126 @@
 
 </div>
 
+
 <script>
-  const API_BASE =
+
+const API_BASE =
   window.location.hostname === "localhost" ||
   window.location.hostname === "127.0.0.1"
     ? "http://localhost:5000"
     : "";
 
-  const usersList = document.getElementById("usersList");
-  const chatArea = document.getElementById("chatArea");
-  const chatUser = document.getElementById("chatUser");
-  const replyInput = document.getElementById("replyInput");
+const usersList = document.getElementById("usersList");
+const chatArea = document.getElementById("chatArea");
+const chatUser = document.getElementById("chatUser");
+const replyInput = document.getElementById("replyInput");
+const replyArea = document.getElementById("replyArea");
+const searchInput = document.getElementById("searchInput");
 
-  let allUsers = [];
-  let selectedUserId = null;
+let allUsers = [];
+let allReports = [];
 
-  function formatTime(dateText) {
-    if (!dateText) return "";
-    return new Date(dateText).toLocaleString();
+let selectedUserId = null;
+let selectedReportId = null;
+
+let currentReportType = "support";
+let currentAdminRole = null;
+
+let requestVersion = 0;
+let refreshing = false;
+let sendingReply = false;
+let updatingReport = false;
+
+
+// ==========================================
+// SECURITY - SAFE DISPLAY OF USER CONTENT
+// ==========================================
+
+function escapeHTML(value) {
+  return String(value ?? "").replace(
+    /[&<>"']/g,
+    char => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    })[char]
+  );
+}
+
+
+function formatTime(dateText) {
+  if (!dateText) return "Not available";
+
+  const date = new Date(dateText);
+
+  return Number.isNaN(date.getTime())
+    ? "Not available"
+    : date.toLocaleString();
+}
+
+
+function statusLabel(status) {
+  const labels = {
+    pending: "Pending",
+    under_review: "Under Review",
+    resolved: "Resolved",
+    dismissed: "Dismissed"
+  };
+
+  return labels[status] || "Pending";
+}
+
+
+function statusBadge(status) {
+
+  const allowed = [
+    "pending",
+    "under_review",
+    "resolved",
+    "dismissed"
+  ];
+
+  const safeStatus = allowed.includes(status)
+    ? status
+    : "pending";
+
+  return `
+    <span class="report-status status-${safeStatus}">
+      ${statusLabel(safeStatus)}
+    </span>
+  `;
+}
+
+
+// ==========================================
+// API REQUEST HELPER
+// ==========================================
+
+async function apiRequest(path, options = {}) {
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    credentials: "include",
+    cache: "no-store"
+  });
+
+  const data = await res.json();
+
+  if (!res.ok || !data.success) {
+    throw new Error(
+      data.message || "Unable to complete request."
+    );
   }
 
+  return data;
+}
+
+
+// ==========================================
+// ADMIN SESSION
+// ==========================================
 
 async function checkAdminSession() {
+
   try {
 
-    const res = await fetch(`${API_BASE}/api/admin/check-session`, {
-      credentials: "include"
-    });
-
-    const data = await res.json();
+    const data = await apiRequest(
+      "/api/admin/check-session"
+    );
 
     if (
-      !data.success ||
       !data.user ||
       !["admin", "vendor"].includes(data.user.role)
     ) {
-
-      localStorage.removeItem("didwapaAdmin");
-      localStorage.removeItem("didwapaVendor");
-
-      window.location.href = "login.html";
-      return;
+      throw new Error("Invalid session");
     }
 
-  } catch (err) {
+    currentAdminRole = data.user.role;
+
+    // Moderation is available to admins only
+    document.querySelectorAll(
+      '.report-tab[data-type="product"],' +
+      '.report-tab[data-type="user"]'
+    ).forEach(button => {
+
+      button.hidden = currentAdminRole !== "admin";
+      button.style.display =
+        currentAdminRole === "admin" ? "" : "none";
+
+    });
+
+    if (
+      currentAdminRole !== "admin" &&
+      currentReportType !== "support"
+    ) {
+      await switchReportType("support");
+    }
+
+    return true;
+
+  } catch (error) {
 
     localStorage.removeItem("didwapaAdmin");
     localStorage.removeItem("didwapaVendor");
 
     window.location.href = "login.html";
+
+    return false;
   }
 }
 
 
+// ==========================================
+// SWITCH BETWEEN REPORT TYPES
+// ==========================================
 
-  async function loadUsers() {
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/report-users`, {
-        credentials: "include"
-      });
+async function switchReportType(type) {
 
-      const data = await res.json();
+  if (
+    !["support", "product", "user"].includes(type)
+  ) return;
 
-      if (!data.success) {
-        usersList.innerHTML = `<div class="empty">${data.message}</div>`;
-        return;
-      }
-
-      allUsers = data.users;
-      renderUsers(allUsers);
-
-    } catch (error) {
-      usersList.innerHTML = `<div class="empty">Failed to load users.</div>`;
-    }
+  if (
+    type !== "support" &&
+    currentAdminRole !== "admin"
+  ) {
+    alert("Only administrators can access moderation.");
+    return;
   }
 
-  function renderUsers(users) {
-    if (users.length === 0) {
-      usersList.innerHTML = `<div class="empty">No report messages yet.</div>`;
-      return;
-    }
+  if (updatingReport || sendingReply) return;
 
-    usersList.innerHTML = users.map(user => `
-      <div class="user-card ${selectedUserId == user.user_id ? "active" : ""}" onclick="selectUser(${user.user_id})">
-       <strong class="user-name-row">
-  <span>${user.firstname || "Unknown"} ${user.lastname || ""}</span>
-  ${
-    Number(user.unread_count) > 0
-      ? `<span class="report-count-badge">${user.unread_count}</span>`
-      : ``
-  }
-</strong>
-        <span>${user.email || "No email"}</span>
-        <span>${user.telephone || "No telephone"}</span>
-        <span>${user.total_messages} message(s)</span>
-      </div>
-    `).join("");
-  }
+  currentReportType = type;
 
-  function filterUsers() {
-    const keyword = document.getElementById("searchInput").value.toLowerCase();
+  requestVersion++;
 
-    const filtered = allUsers.filter(user => {
-      const name = `${user.firstname || ""} ${user.lastname || ""}`.toLowerCase();
-      const email = `${user.email || ""}`.toLowerCase();
-      const telephone = `${user.telephone || ""}`.toLowerCase();
+  selectedUserId = null;
+  selectedReportId = null;
 
-      return name.includes(keyword) || email.includes(keyword) || telephone.includes(keyword);
+  searchInput.value = "";
+  replyInput.value = "";
+
+  document.querySelectorAll(".report-tab")
+    .forEach(button => {
+
+      button.classList.toggle(
+        "active",
+        button.dataset.type === type
+      );
+
     });
 
-    renderUsers(filtered);
+  const isSupport = type === "support";
+
+  replyArea.hidden = !isSupport;
+
+  document.getElementById(
+    "moderationFilter"
+  ).hidden = isSupport;
+
+  document.getElementById(
+    "reportStatusFilter"
+  ).value = "all";
+
+  document.getElementById(
+    "reportPanelTitle"
+  ).textContent =
+    type === "support"
+      ? "Support Conversations"
+      : type === "product"
+        ? "Reported Products"
+        : "Reported Users";
+
+  searchInput.placeholder =
+    isSupport
+      ? "Search user..."
+      : "Search reports...";
+
+  chatUser.innerHTML = `
+    <div class="avatar">
+      ${isSupport ? "?" : "⚑"}
+    </div>
+
+    <div>
+      <h3>
+        ${isSupport ? "Select a user" : "Select a report"}
+      </h3>
+
+      <p>
+        ${isSupport
+          ? "Choose a user to view messages."
+          : "Choose a report to review its details."}
+      </p>
+    </div>
+  `;
+
+  chatArea.innerHTML = `
+    <div class="empty">
+      ${isSupport
+        ? "No conversation selected."
+        : "No report selected."}
+    </div>
+  `;
+
+  usersList.innerHTML = `
+    <div class="empty">Loading...</div>
+  `;
+
+  if (isSupport) {
+    await loadUsers();
+  } else {
+    await loadModerationReports();
   }
+}
 
-  async function selectUser(userId) {
-    selectedUserId = userId;
 
-    const user = allUsers.find(u => Number(u.user_id) === Number(userId));
+// ==========================================
+// EXISTING SUPPORT SYSTEM
+// ==========================================
 
-    chatUser.innerHTML = `
-      <div class="avatar">${user?.firstname ? user.firstname.charAt(0).toUpperCase() : "U"}</div>
-      <div>
-        <h3>${user?.firstname || "Unknown"} ${user?.lastname || ""}</h3>
-        <p>${user?.email || ""} ${user?.telephone ? " | " + user.telephone : ""}</p>
+async function loadUsers() {
+
+  if (currentReportType !== "support") return;
+
+  const version = requestVersion;
+
+  try {
+
+    const data = await apiRequest(
+      "/api/admin/report-users"
+    );
+
+    if (version !== requestVersion) return;
+
+    allUsers = data.users || [];
+
+    filterUsers();
+
+  } catch (error) {
+
+    if (version !== requestVersion) return;
+
+    usersList.innerHTML = `
+      <div class="empty">
+        ${escapeHTML(error.message)}
+      </div>
+    `;
+  }
+}
+
+
+function renderUsers(users) {
+
+  if (!users.length) {
+
+    usersList.innerHTML = `
+      <div class="empty">
+        No support conversations found.
       </div>
     `;
 
-    renderUsers(allUsers);
-    loadMessages();
+    return;
   }
 
-  async function loadMessages() {
-    if (!selectedUserId) return;
+  usersList.innerHTML = users.map(user => {
 
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/report-messages/${selectedUserId}`, {
-        credentials: "include"
-      });
+    const id = Number(user.user_id);
 
-      const data = await res.json();
+    const unread = Number(user.unread_count) || 0;
 
-      if (!data.success) {
-        chatArea.innerHTML = `<div class="empty">${data.message}</div>`;
-        return;
-      }
+    return `
+      <div
+        class="user-card ${
+          selectedUserId === id ? "active" : ""
+        }"
+        onclick="selectUser(${id})"
+      >
 
-      if (data.messages.length === 0) {
-        chatArea.innerHTML = `<div class="empty">No messages yet.</div>`;
-        return;
-      }
+        <strong class="user-name-row">
 
-      chatArea.innerHTML = data.messages.map(msg => `
-        <div class="message ${msg.sender === "admin" ? "admin" : "user"}">
-          ${msg.message}
-          <span class="time">${formatTime(msg.created_at)}</span>
-        </div>
-      `).join("");
+          <span>
+            ${escapeHTML(user.firstname || "Unknown")}
+            ${escapeHTML(user.lastname || "")}
+          </span>
 
-      chatArea.scrollTop = chatArea.scrollHeight;
+          ${unread > 0
+            ? `<span class="report-count-badge">
+                ${unread}
+              </span>`
+            : ""}
 
-      await markSelectedUserReportsAsRead();
-loadUsers();
+        </strong>
 
-    } catch (error) {
-      chatArea.innerHTML = `<div class="empty">Failed to load messages.</div>`;
-    }
-  }
+        <span>
+          ${escapeHTML(user.email || "No email")}
+        </span>
 
-  async function sendReply() {
-    const message = replyInput.value.trim();
+        <span>
+          ${escapeHTML(user.telephone || "No telephone")}
+        </span>
 
-    if (!selectedUserId) {
-      alert("Select a user first.");
+        <span>
+          ${Number(user.total_messages) || 0} message(s)
+        </span>
+
+      </div>
+    `;
+
+  }).join("");
+}
+
+
+async function selectUser(userId) {
+
+  if (
+    currentReportType !== "support" ||
+    sendingReply
+  ) return;
+
+  selectedUserId = Number(userId);
+
+  requestVersion++;
+
+  replyInput.value = "";
+
+  const user = allUsers.find(
+    u => Number(u.user_id) === selectedUserId
+  );
+
+  chatUser.innerHTML = `
+
+    <div class="avatar">
+      ${escapeHTML(
+        user?.firstname?.charAt(0).toUpperCase() || "U"
+      )}
+    </div>
+
+    <div>
+
+      <h3>
+        ${escapeHTML(user?.firstname || "Unknown")}
+        ${escapeHTML(user?.lastname || "")}
+      </h3>
+
+      <p>
+        ${escapeHTML(user?.email || "")}
+        ${escapeHTML(user?.telephone || "")}
+      </p>
+
+    </div>
+  `;
+
+  chatArea.innerHTML = `
+    <div class="empty">Loading messages...</div>
+  `;
+
+  filterUsers();
+
+  await loadMessages();
+}
+
+
+async function loadMessages() {
+
+  if (
+    currentReportType !== "support" ||
+    !selectedUserId
+  ) return;
+
+  const userId = selectedUserId;
+  const version = requestVersion;
+
+  try {
+
+    const data = await apiRequest(
+      `/api/admin/report-messages/${userId}`
+    );
+
+    if (version !== requestVersion) return;
+
+    const messages = data.messages || [];
+
+    if (!messages.length) {
+
+      chatArea.innerHTML = `
+        <div class="empty">No messages yet.</div>
+      `;
+
       return;
     }
 
-    if (!message) return;
+    const wasNearBottom =
+      chatArea.scrollHeight -
+      chatArea.scrollTop -
+      chatArea.clientHeight < 80;
 
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/report-reply`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        credentials: "include",
-        body: JSON.stringify({
-          user_id: selectedUserId,
-          message
-        })
-      });
+    chatArea.innerHTML = messages.map(msg => `
 
-      const data = await res.json();
+      <div class="message ${
+        msg.sender === "admin" ? "admin" : "user"
+      }">
 
-      if (!data.success) {
-        alert(data.message);
-        return;
-      }
+        ${escapeHTML(msg.message).replace(/\n/g, "<br>")}
 
-      replyInput.value = "";
-      loadMessages();
-      loadUsers();
+        <span class="time">
+          ${escapeHTML(formatTime(msg.created_at))}
+        </span>
 
-    } catch (error) {
-      alert("Failed to send reply.");
+      </div>
+
+    `).join("");
+
+    if (wasNearBottom) {
+      chatArea.scrollTop = chatArea.scrollHeight;
     }
-  }
 
-  replyInput.addEventListener("keydown", function(e) {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      sendReply();
-    }
-  });
+    await markSelectedUserReportsAsRead(userId);
 
-async function markSelectedUserReportsAsRead() {
-  if (!selectedUserId) return;
-
-  try {
-    const res = await fetch(`${API_BASE}/api/admin/report-messages/mark-read/${selectedUserId}`, {
-      method: "POST",
-      credentials: "include"
-    });
-
-    const data = await res.json();
-    console.log("Admin mark user reports read:", data);
   } catch (error) {
-    console.error("Admin mark reports read error:", error);
+
+    if (version !== requestVersion) return;
+
+    chatArea.innerHTML = `
+      <div class="empty">
+        ${escapeHTML(error.message)}
+      </div>
+    `;
   }
 }
 
 
-  loadUsers();
+async function sendReply() {
 
-  setInterval(() => {
-    if (selectedUserId) {
-      loadMessages();
+  if (
+    currentReportType !== "support" ||
+    sendingReply
+  ) return;
+
+  const message = replyInput.value.trim();
+
+  if (!selectedUserId) {
+    alert("Select a user first.");
+    return;
+  }
+
+  if (!message) return;
+
+  const userId = selectedUserId;
+
+  try {
+
+    sendingReply = true;
+
+    replyInput.disabled = true;
+
+    await apiRequest("/api/admin/report-reply", {
+
+      method: "POST",
+
+      headers: {
+        "Content-Type": "application/json"
+      },
+
+      body: JSON.stringify({
+        user_id: userId,
+        message
+      })
+
+    });
+
+    replyInput.value = "";
+
+    await loadMessages();
+    await loadUsers();
+
+    chatArea.scrollTop = chatArea.scrollHeight;
+
+  } catch (error) {
+
+    alert(error.message);
+
+  } finally {
+
+    sendingReply = false;
+    replyInput.disabled = false;
+
+  }
+}
+
+
+replyInput.addEventListener("keydown", function(e) {
+
+  if (e.key === "Enter" && !e.shiftKey) {
+
+    e.preventDefault();
+
+    sendReply();
+
+  }
+});
+
+
+async function markSelectedUserReportsAsRead(userId) {
+
+  try {
+
+    await apiRequest(
+      `/api/admin/report-messages/mark-read/${userId}`,
+      {
+        method: "POST"
+      }
+    );
+
+  } catch (error) {
+
+    console.error(
+      "Mark support messages read:",
+      error
+    );
+  }
+}
+
+
+// ==========================================
+// PRODUCT AND USER MODERATION REPORTS
+// ==========================================
+
+async function loadModerationReports() {
+
+  if (
+    currentReportType === "support" ||
+    currentAdminRole !== "admin"
+  ) return;
+
+  const version = requestVersion;
+
+  const type = currentReportType;
+
+  try {
+
+    const data = await apiRequest(
+      `/api/admin/moderation-reports?type=${type}`
+    );
+
+    if (version !== requestVersion) return;
+
+    allReports = data.reports || [];
+
+    filterUsers();
+
+  } catch (error) {
+
+    if (version !== requestVersion) return;
+
+    allReports = [];
+
+    usersList.innerHTML = `
+      <div class="empty">
+        ${escapeHTML(error.message)}
+      </div>
+    `;
+  }
+}
+
+
+function renderModerationReports(reports) {
+
+  if (!reports.length) {
+
+    usersList.innerHTML = `
+      <div class="empty">
+        No reports found.
+      </div>
+    `;
+
+    return;
+  }
+
+  usersList.innerHTML = reports.map(report => {
+
+    const id = Number(report.id);
+
+    const title =
+      report.report_type === "product"
+        ? report.product_name ||
+          `Product #${report.product_id}`
+        : report.reported_user_name ||
+          `User #${report.reported_user_id}`;
+
+    return `
+
+      <div
+        class="user-card ${
+          selectedReportId === id ? "active" : ""
+        }"
+        onclick="selectModerationReport(${id})"
+      >
+
+        <strong>
+          ${escapeHTML(title)}
+        </strong>
+
+        ${statusBadge(report.report_status)}
+
+        <span>
+          Reason: ${escapeHTML(report.report_reason)}
+        </span>
+
+        <span>
+          Reported by:
+          ${escapeHTML(report.reporter_name || "Unknown")}
+        </span>
+
+        <span>
+          ${escapeHTML(formatTime(report.created_at))}
+        </span>
+
+      </div>
+
+    `;
+
+  }).join("");
+}
+
+
+// ==========================================
+// SEARCH AND STATUS FILTER
+// ==========================================
+
+function filterUsers() {
+
+  const keyword =
+    searchInput.value.trim().toLowerCase();
+
+  if (currentReportType === "support") {
+
+    const filtered = allUsers.filter(user => {
+
+      const text = [
+        user.firstname,
+        user.lastname,
+        user.email,
+        user.telephone
+      ].join(" ").toLowerCase();
+
+      return text.includes(keyword);
+
+    });
+
+    renderUsers(filtered);
+
+    return;
+  }
+
+  const status = document.getElementById(
+    "reportStatusFilter"
+  ).value;
+
+  const filtered = allReports.filter(report => {
+
+    const text = [
+
+      report.id,
+      report.product_id,
+      report.product_name,
+      report.reporter_name,
+      report.reported_user_name,
+      report.report_reason,
+      report.message
+
+    ].join(" ").toLowerCase();
+
+    const matchesStatus =
+      status === "all" ||
+      report.report_status === status;
+
+    return text.includes(keyword) && matchesStatus;
+
+  });
+
+  renderModerationReports(filtered);
+}
+
+
+// ==========================================
+// DISPLAY SELECTED MODERATION REPORT
+// ==========================================
+
+function selectModerationReport(reportId) {
+
+  if (
+    currentReportType === "support" ||
+    updatingReport
+  ) return;
+
+  const report = allReports.find(
+    item => Number(item.id) === Number(reportId)
+  );
+
+  if (!report) return;
+
+  selectedReportId = Number(reportId);
+
+  const isProduct = report.report_type === "product";
+
+  const title = isProduct
+    ? "Product Report"
+    : "User Report";
+
+  chatUser.innerHTML = `
+
+    <div class="avatar">⚑</div>
+
+    <div>
+
+      <h3>${title} #${Number(report.id)}</h3>
+
+      <p>
+        Submitted:
+        ${escapeHTML(formatTime(report.created_at))}
+      </p>
+
+    </div>
+
+  `;
+
+  chatArea.innerHTML = `
+
+    <div class="moderation-card">
+
+      <h3>Report Information</h3>
+
+      ${statusBadge(report.report_status)}
+
+      <div class="moderation-grid">
+
+        <div class="moderation-field">
+          <small>Reported By</small>
+          <strong>
+            ${escapeHTML(
+              report.reporter_name || "Unknown user"
+            )}
+          </strong>
+        </div>
+
+        <div class="moderation-field">
+          <small>Reporter ID</small>
+          <strong>
+            ${escapeHTML(report.user_id)}
+          </strong>
+        </div>
+
+        ${isProduct ? `
+
+          <div class="moderation-field">
+            <small>Reported Product</small>
+            <strong>
+              ${escapeHTML(
+                report.product_name ||
+                "Product unavailable"
+              )}
+            </strong>
+          </div>
+
+          <div class="moderation-field">
+            <small>Product ID</small>
+            <strong>
+              ${escapeHTML(report.product_id)}
+            </strong>
+          </div>
+
+        ` : ""}
+
+        <div class="moderation-field">
+
+          <small>
+            ${isProduct ? "Reported Seller" : "Reported User"}
+          </small>
+
+          <strong>
+            ${escapeHTML(
+              report.reported_user_name || "Unknown"
+            )}
+          </strong>
+
+        </div>
+
+        <div class="moderation-field">
+          <small>Reported User ID</small>
+          <strong>
+            ${escapeHTML(report.reported_user_id)}
+          </strong>
+        </div>
+
+        <div class="moderation-field">
+          <small>Reporting Reason</small>
+          <strong>
+            ${escapeHTML(report.report_reason)}
+          </strong>
+        </div>
+
+        <div class="moderation-field">
+          <small>Reviewed At</small>
+          <strong>
+            ${escapeHTML(formatTime(report.reviewed_at))}
+          </strong>
+        </div>
+
+      </div>
+
+      <h3>Additional Information</h3>
+
+      <div class="moderation-message">
+        ${escapeHTML(
+          report.message || "No additional information."
+        )}
+      </div>
+
+      <h3>Admin Notes</h3>
+
+      <textarea
+        id="moderationNote"
+        class="moderation-note"
+        maxlength="2000"
+        placeholder="Enter your findings and action taken..."
+      >${escapeHTML(report.admin_note || "")}</textarea>
+
+      <div class="moderation-actions">
+
+        <button
+          class="moderation-btn btn-review"
+          onclick="updateReportStatus('under_review')"
+        >
+          Under Review
+        </button>
+
+        <button
+          class="moderation-btn btn-view"
+          onclick="viewReportedItem()"
+        >
+          ${isProduct ? "View Product" : "View User"}
+        </button>
+
+        <button
+          class="moderation-btn btn-resolve"
+          onclick="updateReportStatus('resolved')"
+        >
+          Resolve Report
+        </button>
+
+        <button
+          class="moderation-btn btn-dismiss"
+          onclick="updateReportStatus('dismissed')"
+        >
+          Dismiss Report
+        </button>
+
+      </div>
+
+    </div>
+
+  `;
+
+  filterUsers();
+}
+
+
+// ==========================================
+// UPDATE MODERATION STATUS
+// ==========================================
+
+async function updateReportStatus(status) {
+
+  if (
+    !selectedReportId ||
+    currentAdminRole !== "admin" ||
+    updatingReport
+  ) return;
+
+  if (
+    !["under_review", "resolved", "dismissed"]
+      .includes(status)
+  ) return;
+
+  const reportId = selectedReportId;
+
+  const noteInput =
+    document.getElementById("moderationNote");
+
+  const note = noteInput?.value.trim() || "";
+
+  if (
+    ["resolved", "dismissed"].includes(status) &&
+    !note
+  ) {
+
+    alert(
+      "Please enter your findings or action taken."
+    );
+
+    return;
+  }
+
+  if (
+    !confirm(
+      `Change this report to "${statusLabel(status)}"?`
+    )
+  ) return;
+
+  try {
+
+    updatingReport = true;
+
+    document.querySelectorAll(".moderation-btn")
+      .forEach(button => button.disabled = true);
+
+    if (noteInput) noteInput.disabled = true;
+
+    await apiRequest(
+      `/api/admin/moderation-reports/${reportId}`,
+      {
+
+        method: "PATCH",
+
+        headers: {
+          "Content-Type": "application/json"
+        },
+
+        body: JSON.stringify({
+          report_status: status,
+          admin_note: note
+        })
+
+      }
+    );
+
+    await loadModerationReports();
+
+    updatingReport = false;
+
+    selectModerationReport(reportId);
+
+    alert("Report updated successfully.");
+
+  } catch (error) {
+
+    alert(error.message);
+
+  } finally {
+
+    updatingReport = false;
+
+    document.querySelectorAll(".moderation-btn")
+      .forEach(button => button.disabled = false);
+
+    const currentNote =
+      document.getElementById("moderationNote");
+
+    if (currentNote) currentNote.disabled = false;
+
+  }
+}
+
+
+// ==========================================
+// VIEW REPORTED PRODUCT OR USER
+// ==========================================
+
+function viewReportedItem() {
+
+  const report = allReports.find(
+    item => Number(item.id) === selectedReportId
+  );
+
+  if (!report) return;
+
+  // Temporary until we connect the existing
+  // admin product and user management pages.
+
+  if (report.report_type === "product") {
+
+    alert(
+      `Reported Product: ${
+        report.product_name || "Unavailable"
+      }\nProduct ID: ${report.product_id}`
+    );
+
+  } else {
+
+    alert(
+      `Reported User: ${
+        report.reported_user_name || "Unknown"
+      }\nUser ID: ${report.reported_user_id}`
+    );
+
+  }
+}
+
+
+// ==========================================
+// INITIALISE PAGE
+// ==========================================
+
+async function initialisePage() {
+
+  const validSession = await checkAdminSession();
+
+  if (!validSession) return;
+
+  await switchReportType("support");
+
+}
+
+initialisePage();
+
+
+// ==========================================
+// AUTOMATIC REFRESH
+// ==========================================
+
+setInterval(async () => {
+
+  if (
+    refreshing ||
+    updatingReport ||
+    sendingReply
+  ) return;
+
+  refreshing = true;
+
+  try {
+
+    const validSession = await checkAdminSession();
+
+    if (!validSession) return;
+
+    if (currentReportType === "support") {
+
+      if (selectedUserId) {
+        await loadMessages();
+      }
+
+      await loadUsers();
+
+    } else {
+
+      // Refresh the report list without clearing
+      // the admin's unsaved moderation notes.
+
+      await loadModerationReports();
+
     }
 
+  } finally {
 
-    checkAdminSession();
-loadUsers();
-  }, 5000);
+    refreshing = false;
+
+  }
+
+}, 5000);
+
 </script>
 
 </body>
