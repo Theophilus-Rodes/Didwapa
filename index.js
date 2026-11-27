@@ -93,6 +93,13 @@ db.connect((err) => {
 // ===============================
 const resetCodes = {};
 
+// ============================================
+// DIDWAPA TERMS AND CONDITIONS VERSION
+// ============================================
+
+const CURRENT_TERMS_VERSION = "1.1";
+const ENFORCE_TERMS =
+  process.env.ENFORCE_TERMS === "true";
 // const db = mysql.createConnection({ 
 //   host: "localhost", user: "root", 
 //   password: "", 
@@ -140,6 +147,91 @@ app.use("/api", (req, res, next) => {
       });
     }
   );
+});
+
+
+
+// ============================================
+// ENFORCE DIDWAPA TERMS AND CONDITIONS
+// ============================================
+
+app.use("/api", (req, res, next) => {
+
+  // Allow gradual rollout to existing applications
+  if (!ENFORCE_TERMS) {
+    return next();
+  }
+
+  const user = req.session?.user;
+
+  // Do not affect guests, administrators or vendors
+  if (!user || user.role !== "user") {
+    return next();
+  }
+
+  const allowedPaths = [
+    "/user/login",
+    "/user/accept-terms",
+    "/user/decline-terms",
+    "/user/delete-account"
+  ];
+
+  const requestPath =
+    req.path.toLowerCase().replace(/\/+$/, "");
+
+  // Allow essential account operations
+  if (allowedPaths.includes(requestPath)) {
+    return next();
+  }
+
+  const sql = `
+    SELECT
+      terms_accepted,
+      terms_version,
+      terms_accepted_at
+    FROM users
+    WHERE id = ?
+      AND role = 'user'
+    LIMIT 1
+  `;
+
+  db.query(sql, [user.id], (err, rows) => {
+
+    if (err) {
+
+      console.error("Terms verification error:", err);
+
+      return res.status(503).json({
+        success: false,
+        message: "Unable to verify your agreement."
+      });
+
+    }
+
+    const account = rows[0];
+
+    const acceptedCurrentTerms =
+      account &&
+      Number(account.terms_accepted) === 1 &&
+      account.terms_version === CURRENT_TERMS_VERSION &&
+      account.terms_accepted_at !== null;
+
+    if (!acceptedCurrentTerms) {
+
+      return res.status(403).json({
+        success: false,
+        code: "TERMS_REQUIRED",
+        message:
+          "Please accept the current DIDWAPA Terms of Use to continue.",
+        required_terms_version: CURRENT_TERMS_VERSION
+      });
+
+    }
+
+    return next();
+
+  });
+
 });
 
 app.post("/api/create-account", async (req, res) => {
@@ -1038,6 +1130,13 @@ app.post("/api/user/create-account", upload.none(), async (req, res) => {
       confirm_password
     } = req.body;
 
+    // Check the user's Terms and Conditions agreement
+const { terms_accepted, terms_version } = req.body;
+
+const hasAcceptedTerms =
+  (terms_accepted === true || terms_accepted === "true") &&
+  terms_version === CURRENT_TERMS_VERSION;
+
     // Gender and Date of Birth are OPTIONAL.
     // All other existing required fields remain required.
     if (
@@ -1112,44 +1211,55 @@ app.post("/api/user/create-account", upload.none(), async (req, res) => {
           });
         }
 
-        const sql = `
-          INSERT INTO users
-          (
-            firstname,
-            lastname,
-            gender,
-            dob,
-            digital_address,
-            address,
-            telephone,
-            other_telephone,
-            email,
-            pin_hash,
-            role,
-            status,
-            verification_status,
-            created_at
-          )
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
-        `;
+      const sql = `
+  INSERT INTO users
+  (
+    firstname,
+    lastname,
+    gender,
+    dob,
+    digital_address,
+    address,
+    telephone,
+    other_telephone,
+    email,
+    pin_hash,
+    role,
+    status,
+    verification_status,
+    terms_accepted,
+    terms_version,
+    terms_accepted_at,
+    created_at
+  )
+  VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+    ?, ?, IF(? = 1, UTC_TIMESTAMP(), NULL), NOW()
+  )
+`;
 
-        db.query(
-          sql,
-          [
-            firstname,
-            lastname,
-            optionalGender,
-            optionalDob,
-            digital_address,
-            address,
-            telephone,
-            optionalOtherTelephone,
-            email,
-            pinHash,
-            "user",
-            "pending",
-            "pending"
-          ],
+     
+db.query(
+  sql,
+  [
+    firstname,
+    lastname,
+    optionalGender,
+    optionalDob,
+    digital_address,
+    address,
+    telephone,
+    optionalOtherTelephone,
+    email,
+    pinHash,
+    "user",
+    "pending",
+    "pending",
+    hasAcceptedTerms ? 1 : 0,
+    hasAcceptedTerms ? CURRENT_TERMS_VERSION : null,
+    hasAcceptedTerms ? 1 : 0
+  ],
+
           (err) => {
             if (err) {
               console.error("Create user error:", err);
@@ -1184,9 +1294,139 @@ app.post("/api/user/create-account", upload.none(), async (req, res) => {
 
 
 
+
+// ============================================
+// DECLINE DIDWAPA TERMS AND CONDITIONS
+// ============================================
+
+app.post("/api/user/decline-terms", (req, res) => {
+
+  const user = req.session?.user;
+
+  if (!user || user.role !== "user") {
+    return res.status(401).json({
+      success: false,
+      message: "No active user session."
+    });
+  }
+
+  req.session.destroy((err) => {
+
+    if (err) {
+      console.error("Decline terms error:", err);
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to end your session."
+      });
+    }
+
+    res.clearCookie("connect.sid");
+
+    return res.json({
+      success: true,
+      message: "Agreement declined. You have been logged out."
+    });
+
+  });
+
+});
+
+// ============================================
+// ACCEPT DIDWAPA TERMS AND CONDITIONS
+// ============================================
+
+app.post("/api/user/accept-terms", (req, res) => {
+
+  const user = req.session?.user;
+
+  // Check whether the user is authenticated
+  if (!user || !user.id || user.role !== "user") {
+    return res.status(401).json({
+      success: false,
+      message: "Please log in to continue."
+    });
+  }
+
+  const { terms_accepted, terms_version } = req.body || {};
+
+  // Ensure the user explicitly accepted the current version
+  if (
+    terms_accepted !== true ||
+    terms_version !== CURRENT_TERMS_VERSION
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Please accept the current Terms of Use.",
+      required_terms_version: CURRENT_TERMS_VERSION
+    });
+  }
+
+  const sql = `
+    UPDATE users
+    SET
+      terms_accepted_at = CASE
+        WHEN terms_accepted = 1
+          AND terms_version = ?
+          AND terms_accepted_at IS NOT NULL
+        THEN terms_accepted_at
+        ELSE UTC_TIMESTAMP()
+      END,
+      terms_accepted = 1,
+      terms_version = ?
+    WHERE id = ?
+      AND role = 'user'
+  `;
+
+  db.query(
+    sql,
+    [
+      CURRENT_TERMS_VERSION,
+      CURRENT_TERMS_VERSION,
+      user.id
+    ],
+    (err, result) => {
+
+      if (err) {
+        console.error("Accept terms error:", err);
+
+        return res.status(500).json({
+          success: false,
+          message: "Unable to save your agreement."
+        });
+      }
+
+      if (result.affectedRows === 0) {
+        return res.status(404).json({
+          success: false,
+          message: "User account not found."
+        });
+      }
+
+      return res.json({
+        success: true,
+        message: "Terms of Use accepted successfully.",
+        terms_accepted: true,
+        terms_version: CURRENT_TERMS_VERSION
+      });
+
+    }
+  );
+
+});
+
 ///// User Login 
 app.post("/api/user/login", (req, res) => {
-  const { login, password } = req.body;
+ const {
+  login,
+  password,
+  terms_accepted,
+  terms_version
+} = req.body;
+
+const hasAcceptedTerms =
+  terms_accepted === true &&
+  terms_version === CURRENT_TERMS_VERSION;
 
   if (!login || !password) {
     return res.status(400).json({
@@ -1202,9 +1442,12 @@ const sql = `
       u.lastname,
       u.email,
       u.telephone,
-      u.role,
-      u.status,
-      u.pin_hash
+     u.role,
+u.status,
+u.pin_hash,
+u.terms_accepted,
+u.terms_version,
+u.terms_accepted_at
     FROM users AS u
     LEFT JOIN deleted_user_accounts AS d
       ON d.user_id = u.id
@@ -1242,6 +1485,48 @@ const sql = `
       });
     }
 
+    // ============================================
+// RECORD USER TERMS AND CONDITIONS ACCEPTANCE
+// ============================================
+
+const alreadyAcceptedTerms =
+  Number(user.terms_accepted) === 1 &&
+  user.terms_version === CURRENT_TERMS_VERSION;
+
+if (
+  user.role === "user" &&
+  hasAcceptedTerms &&
+  !alreadyAcceptedTerms
+) {
+  try {
+    await new Promise((resolve, reject) => {
+      db.query(
+        `UPDATE users
+         SET terms_accepted = 1,
+             terms_version = ?,
+             terms_accepted_at = UTC_TIMESTAMP()
+         WHERE id = ? AND role = 'user'`,
+        [CURRENT_TERMS_VERSION, user.id],
+        (err, result) => {
+          if (err) return reject(err);
+          resolve(result);
+        }
+      );
+    });
+
+    user.terms_accepted = 1;
+    user.terms_version = CURRENT_TERMS_VERSION;
+
+  } catch (termsError) {
+    console.error("Terms acceptance error:", termsError);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to save your terms acceptance. Please try again."
+    });
+  }
+}
+
     req.session.user = {
       id: user.id,
       firstname: user.firstname,
@@ -1265,10 +1550,18 @@ const sql = `
 
       console.log("USER SESSION SAVED:", req.session.user);
 
-      return res.json({
-        success: true,
-        message: "Login successful.",
-        userId: user.id,
+     return res.json({
+  success: true,
+  message: "Login successful.",
+
+  terms_accepted:
+    Number(user.terms_accepted) === 1 &&
+    user.terms_version === CURRENT_TERMS_VERSION,
+
+  terms_version: user.terms_version,
+  required_terms_version: CURRENT_TERMS_VERSION,
+
+  userId: user.id,
         role: user.role,
         status: user.status,
         user: req.session.user
