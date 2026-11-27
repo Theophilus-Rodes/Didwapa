@@ -3725,6 +3725,190 @@ app.put("/api/user/purchased-products/:id/status", (req, res) => {
 
 
 
+///// REPORT PRODUCT - CONTENT MODERATION
+
+app.post("/api/products/:id/report", (req, res) => {
+
+  // Check if the user is logged in
+  if (!req.session.user || req.session.user.role !== "user") {
+    return res.status(401).json({
+      success: false,
+      message: "Please login to report this product."
+    });
+  }
+
+  const userId = req.session.user.id;
+  const productId = Number(req.params.id);
+
+  const { reason, message } = req.body || {};
+
+  const reportReason =
+    typeof reason === "string" ? reason.trim() : "";
+
+  const reportMessage =
+    typeof message === "string" ? message.trim() : "";
+
+  // Validate product ID
+  if (!Number.isSafeInteger(productId) || productId <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid product ID."
+    });
+  }
+
+  // Validate reporting reason
+  if (!reportReason || reportReason.length > 150) {
+    return res.status(400).json({
+      success: false,
+      message: "Please select a valid reporting reason."
+    });
+  }
+
+  if (reportMessage.length > 2000) {
+    return res.status(400).json({
+      success: false,
+      message: "Your message cannot exceed 2000 characters."
+    });
+  }
+
+  // Find the product and its owner
+  const productSql = `
+    SELECT id, product_name, posted_by
+    FROM products
+    WHERE id = ?
+    LIMIT 1
+  `;
+
+  db.query(productSql, [productId], (err, products) => {
+
+    if (err) {
+      console.error("Report product lookup error:", err);
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to process your report."
+      });
+    }
+
+    if (products.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "This product is no longer available."
+      });
+    }
+
+    const product = products[0];
+
+    // Prevent users from reporting their own products
+    if (Number(product.posted_by) === Number(userId)) {
+      return res.status(400).json({
+        success: false,
+        message: "You cannot report your own product."
+      });
+    }
+
+    // Check for an existing active report
+    const duplicateSql = `
+      SELECT id
+      FROM report_messages
+      WHERE user_id = ?
+        AND product_id = ?
+        AND report_type = 'product'
+        AND report_status IN ('pending', 'under_review')
+      LIMIT 1
+    `;
+
+    db.query(
+      duplicateSql,
+      [userId, productId],
+      (duplicateErr, existingReports) => {
+
+        if (duplicateErr) {
+          console.error("Duplicate report check error:", duplicateErr);
+
+          return res.status(500).json({
+            success: false,
+            message: "Unable to process your report."
+          });
+        }
+
+        if (existingReports.length > 0) {
+          return res.status(409).json({
+            success: false,
+            message: "You have already reported this product. Our team is reviewing it."
+          });
+        }
+
+        // Save report in the existing report_messages table
+        const insertSql = `
+          INSERT INTO report_messages (
+            user_id,
+            sender,
+            message,
+            status,
+            read_status,
+            report_type,
+            product_id,
+            reported_user_id,
+            report_reason,
+            report_status,
+            created_at
+          )
+          VALUES (
+            ?,
+            'user',
+            ?,
+            'sent',
+            'unread',
+            'product',
+            ?,
+            ?,
+            ?,
+            'pending',
+            NOW()
+          )
+        `;
+
+        const finalMessage =
+          reportMessage || reportReason;
+
+        db.query(
+          insertSql,
+          [
+            userId,
+            finalMessage,
+            productId,
+            product.posted_by,
+            reportReason
+          ],
+          (insertErr, result) => {
+
+            if (insertErr) {
+              console.error("Submit product report error:", insertErr);
+
+              return res.status(500).json({
+                success: false,
+                message: "Unable to submit your report. Please try again."
+              });
+            }
+
+            return res.status(201).json({
+              success: true,
+              reportId: result.insertId,
+              message: "Your report has been submitted successfully. Our team will review it."
+            });
+
+          }
+        );
+
+      }
+    );
+
+  });
+
+});
+
+
 ///// Report a problem route 
 app.get("/api/report/messages", (req, res) => {
   if (!req.session.user) {
@@ -3741,6 +3925,7 @@ app.get("/api/report/messages", (req, res) => {
       SELECT *
       FROM report_messages
       WHERE user_id = ?
+      AND report_type = 'support'
       ORDER BY id ASC
     `,
     [userId],
@@ -3839,9 +4024,10 @@ app.get("/api/admin/report-users", (req, res) => {
       MAX(rm.created_at) AS last_message_time
 
     FROM report_messages rm
-    LEFT JOIN users u ON rm.user_id = u.id
+LEFT JOIN users u ON rm.user_id = u.id
+WHERE rm.report_type = 'support'
 
-    GROUP BY 
+GROUP BY
       rm.user_id,
       u.firstname,
       u.lastname,
@@ -3884,6 +4070,7 @@ app.get("/api/admin/report-messages/:userId", (req, res) => {
       SELECT *
       FROM report_messages
       WHERE user_id = ?
+      AND report_type = 'support'
       ORDER BY id ASC
     `,
     [req.params.userId],
@@ -7496,13 +7683,14 @@ app.get("/api/report-messages/unread-count", (req, res) => {
 
   const userId = req.session.user.id;
 
-  const sql = `
+const sql = `
     SELECT COUNT(*) AS count
     FROM report_messages
     WHERE user_id = ?
+      AND report_type = 'support'
       AND sender = 'admin'
       AND read_status = 'unread'
-  `;
+`;
 
   db.query(sql, [userId], (err, results) => {
     if (err) {
@@ -7619,13 +7807,14 @@ app.post("/api/report/messages/mark-read", (req, res) => {
 
   const userId = req.session.user.id;
 
-  const sql = `
+const sql = `
     UPDATE report_messages
     SET read_status = 'read'
     WHERE user_id = ?
+      AND report_type = 'support'
       AND sender = 'admin'
       AND read_status = 'unread'
-  `;
+`;
 
   db.query(sql, [userId], (err, result) => {
     if (err) {
@@ -7646,11 +7835,13 @@ app.post("/api/report/messages/mark-read", (req, res) => {
 
 
 app.get("/api/admin/report-messages-unread-count", (req, res) => {
-  const sql = `
+ const sql = `
     SELECT COUNT(*) AS count
     FROM report_messages
-    WHERE read_status = 'unread'
-  `;
+    WHERE report_type = 'support'
+      AND sender = 'user'
+      AND read_status = 'unread'
+`;
 
   db.query(sql, (err, results) => {
     if (err) {
@@ -7678,13 +7869,14 @@ app.post("/api/admin/report-messages/mark-read/:user_id", (req, res) => {
 
   const userId = req.params.user_id;
 
-  const sql = `
+const sql = `
     UPDATE report_messages
     SET read_status = 'read'
     WHERE user_id = ?
+      AND report_type = 'support'
       AND sender = 'user'
       AND read_status = 'unread'
-  `;
+`;
 
   db.query(sql, [userId], (err, result) => {
     if (err) {
