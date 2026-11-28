@@ -4161,6 +4161,657 @@ app.patch(
   }
 );
 
+// ==========================================
+// REPORT ABUSIVE OR FRAUDULENT USERS
+// ==========================================
+
+const USER_REPORT_REASONS = [
+  "Fraud or scam",
+  "Abusive or offensive behaviour",
+  "Harassment or threats",
+  "Fake account or impersonation",
+  "Spam or unwanted messages",
+  "Inappropriate content",
+  "Other"
+];
+
+
+// Authenticate customer accounts
+
+function requireUserSafetySession(req, res, next) {
+
+  if (
+    !req.session?.user ||
+    req.session.user.role !== "user"
+  ) {
+    return res.status(401).json({
+      success: false,
+      message: "Please login to continue."
+    });
+  }
+
+  next();
+}
+
+
+// Report a user
+
+app.post(
+  "/api/users/:id/report",
+  requireUserSafetySession,
+  (req, res) => {
+
+    const userId = Number(req.session.user.id);
+
+    const reportedUserId = Number(req.params.id);
+
+    const { reason, message } = req.body || {};
+
+    const reportReason =
+      typeof reason === "string"
+        ? reason.trim()
+        : "";
+
+    const reportMessage =
+      typeof message === "string"
+        ? message.trim()
+        : "";
+
+
+    // Validate reported user ID
+
+    if (
+      !Number.isSafeInteger(reportedUserId) ||
+      reportedUserId <= 0
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid user ID."
+      });
+    }
+
+
+    // Prevent self-reporting
+
+    if (userId === reportedUserId) {
+
+      return res.status(400).json({
+        success: false,
+        message: "You cannot report your own account."
+      });
+
+    }
+
+
+    // Validate reporting reason
+
+    if (!USER_REPORT_REASONS.includes(reportReason)) {
+
+      return res.status(400).json({
+        success: false,
+        message: "Please select a valid reporting reason."
+      });
+
+    }
+
+
+    // Validate additional information
+
+    if (reportMessage.length > 500) {
+
+      return res.status(400).json({
+        success: false,
+        message: "Additional information cannot exceed 500 characters."
+      });
+
+    }
+
+
+    if (
+      reportReason === "Other" &&
+      !reportMessage
+    ) {
+
+      return res.status(400).json({
+        success: false,
+        message: "Please describe why you are reporting this user."
+      });
+
+    }
+
+
+    // Confirm reported account exists
+
+    const userSql = `
+      SELECT u.id
+      FROM users u
+
+      LEFT JOIN deleted_user_accounts d
+        ON d.user_id = u.id
+
+      WHERE u.id = ?
+        AND u.role = 'user'
+        AND d.user_id IS NULL
+
+      LIMIT 1
+    `;
+
+
+    db.query(
+      userSql,
+      [reportedUserId],
+      (err, users) => {
+
+        if (err) {
+
+          console.error(
+            "Reported user lookup error:",
+            err
+          );
+
+          return res.status(500).json({
+            success: false,
+            message: "Unable to process your report."
+          });
+
+        }
+
+
+        if (!users.length) {
+
+          return res.status(404).json({
+            success: false,
+            message: "This user is no longer available."
+          });
+
+        }
+
+
+        // Prevent duplicate active reports
+
+        const duplicateSql = `
+          SELECT id
+          FROM report_messages
+
+          WHERE user_id = ?
+            AND reported_user_id = ?
+            AND report_type = 'user'
+
+            AND report_status IN (
+              'pending',
+              'under_review'
+            )
+
+          LIMIT 1
+        `;
+
+
+        db.query(
+          duplicateSql,
+          [userId, reportedUserId],
+          (duplicateErr, existingReports) => {
+
+            if (duplicateErr) {
+
+              console.error(
+                "Duplicate user report error:",
+                duplicateErr
+              );
+
+              return res.status(500).json({
+                success: false,
+                message: "Unable to process your report."
+              });
+
+            }
+
+
+            if (existingReports.length > 0) {
+
+              return res.status(409).json({
+                success: false,
+                message: "You have already reported this user. Our team is reviewing your report."
+              });
+
+            }
+
+
+            // Save report in existing table
+
+            const insertSql = `
+              INSERT INTO report_messages (
+                user_id,
+                sender,
+                message,
+                status,
+                read_status,
+                report_type,
+                product_id,
+                reported_user_id,
+                report_reason,
+                report_status,
+                created_at
+              )
+
+              VALUES (
+                ?,
+                'user',
+                ?,
+                'sent',
+                'unread',
+                'user',
+                NULL,
+                ?,
+                ?,
+                'pending',
+                NOW()
+              )
+            `;
+
+
+            db.query(
+              insertSql,
+              [
+                userId,
+                reportMessage || reportReason,
+                reportedUserId,
+                reportReason
+              ],
+              (insertErr, result) => {
+
+                if (insertErr) {
+
+                  console.error(
+                    "Submit user report error:",
+                    insertErr
+                  );
+
+                  return res.status(500).json({
+                    success: false,
+                    message: "Unable to submit your report."
+                  });
+
+                }
+
+
+                return res.status(201).json({
+                  success: true,
+                  reportId: result.insertId,
+                  message: "Your report has been submitted successfully. Our moderation team will review it."
+                });
+
+              }
+            );
+
+          }
+        );
+
+      }
+    );
+
+  }
+);
+
+
+// ==========================================
+// BLOCK A USER
+// ==========================================
+
+app.post(
+  "/api/users/:id/block",
+  requireUserSafetySession,
+  (req, res) => {
+
+    const blockerId = Number(req.session.user.id);
+
+    const blockedUserId = Number(req.params.id);
+
+
+    if (
+      !Number.isSafeInteger(blockedUserId) ||
+      blockedUserId <= 0
+    ) {
+
+      return res.status(400).json({
+        success: false,
+        message: "Invalid user ID."
+      });
+
+    }
+
+
+    // Prevent users from blocking themselves
+
+    if (blockerId === blockedUserId) {
+
+      return res.status(400).json({
+        success: false,
+        message: "You cannot block your own account."
+      });
+
+    }
+
+
+    // Confirm the target account exists
+
+    const userSql = `
+      SELECT u.id
+      FROM users u
+
+      LEFT JOIN deleted_user_accounts d
+        ON d.user_id = u.id
+
+      WHERE u.id = ?
+        AND u.role = 'user'
+        AND d.user_id IS NULL
+
+      LIMIT 1
+    `;
+
+
+    db.query(
+      userSql,
+      [blockedUserId],
+      (err, users) => {
+
+        if (err) {
+
+          console.error(
+            "Block user lookup error:",
+            err
+          );
+
+          return res.status(500).json({
+            success: false,
+            message: "Unable to process your request."
+          });
+
+        }
+
+
+        if (!users.length) {
+
+          return res.status(404).json({
+            success: false,
+            message: "This user is no longer available."
+          });
+
+        }
+
+
+        // Save block relationship
+
+        const insertSql = `
+          INSERT INTO blocked_users (
+            blocker_id,
+            blocked_user_id
+          )
+
+          VALUES (?, ?)
+
+          ON DUPLICATE KEY UPDATE
+            blocked_user_id = blocked_user_id
+        `;
+
+
+        db.query(
+          insertSql,
+          [blockerId, blockedUserId],
+          (insertErr) => {
+
+            if (insertErr) {
+
+              console.error(
+                "Block user error:",
+                insertErr
+              );
+
+              return res.status(500).json({
+                success: false,
+                message: "Unable to block this user."
+              });
+
+            }
+
+
+            return res.json({
+              success: true,
+              blocked: true,
+              message: "Block preference saved successfully."
+            });
+
+          }
+        );
+
+      }
+    );
+
+  }
+);
+
+
+// ==========================================
+// UNBLOCK A USER
+// ==========================================
+
+app.delete(
+  "/api/users/:id/block",
+  requireUserSafetySession,
+  (req, res) => {
+
+    const blockerId = Number(req.session.user.id);
+
+    const blockedUserId = Number(req.params.id);
+
+
+    if (
+      !Number.isSafeInteger(blockedUserId) ||
+      blockedUserId <= 0
+    ) {
+
+      return res.status(400).json({
+        success: false,
+        message: "Invalid user ID."
+      });
+
+    }
+
+
+    const sql = `
+      DELETE FROM blocked_users
+
+      WHERE blocker_id = ?
+        AND blocked_user_id = ?
+    `;
+
+
+    db.query(
+      sql,
+      [blockerId, blockedUserId],
+      (err) => {
+
+        if (err) {
+
+          console.error(
+            "Unblock user error:",
+            err
+          );
+
+          return res.status(500).json({
+            success: false,
+            message: "Unable to unblock this user."
+          });
+
+        }
+
+
+        return res.json({
+          success: true,
+          blocked: false,
+          message: "User unblocked successfully."
+        });
+
+      }
+    );
+
+  }
+);
+
+
+// ==========================================
+// GET MY BLOCKED USERS
+// ==========================================
+
+app.get(
+  "/api/user/blocked-users",
+  requireUserSafetySession,
+  (req, res) => {
+
+    const userId = Number(req.session.user.id);
+
+
+    const sql = `
+      SELECT
+        b.id,
+        b.blocked_user_id,
+        b.created_at,
+
+        u.firstname,
+        u.lastname
+
+      FROM blocked_users b
+
+      LEFT JOIN users u
+        ON u.id = b.blocked_user_id
+
+      LEFT JOIN deleted_user_accounts d
+        ON d.user_id = b.blocked_user_id
+
+      WHERE b.blocker_id = ?
+        AND u.id IS NOT NULL
+        AND d.user_id IS NULL
+
+      ORDER BY b.created_at DESC
+    `;
+
+
+    db.query(sql, [userId], (err, results) => {
+
+      if (err) {
+
+        console.error(
+          "Load blocked users error:",
+          err
+        );
+
+        return res.status(500).json({
+          success: false,
+          message: "Unable to load blocked users."
+        });
+
+      }
+
+
+      return res.json({
+        success: true,
+        blocked_users: results
+      });
+
+    });
+
+  }
+);
+
+// ==========================================
+// CHECK USER BLOCK STATUS
+// ==========================================
+
+app.get(
+  "/api/users/:id/block-status",
+  requireUserSafetySession,
+  (req, res) => {
+
+    const userId = Number(req.session.user.id);
+
+    const otherUserId = Number(req.params.id);
+
+
+    if (
+      !Number.isSafeInteger(otherUserId) ||
+      otherUserId <= 0
+    ) {
+
+      return res.status(400).json({
+        success: false,
+        message: "Invalid user ID."
+      });
+
+    }
+
+
+    const sql = `
+      SELECT blocker_id, blocked_user_id
+
+      FROM blocked_users
+
+      WHERE
+        (
+          blocker_id = ?
+          AND blocked_user_id = ?
+        )
+
+        OR
+
+        (
+          blocker_id = ?
+          AND blocked_user_id = ?
+        )
+    `;
+
+
+    db.query(
+      sql,
+      [
+        userId,
+        otherUserId,
+        otherUserId,
+        userId
+      ],
+      (err, results) => {
+
+        if (err) {
+
+          console.error(
+            "Check block status error:",
+            err
+          );
+
+          return res.status(500).json({
+            success: false,
+            message: "Unable to check user status."
+          });
+
+        }
+
+
+        const blockedByMe = results.some(
+          row =>
+            Number(row.blocker_id) === userId
+        );
+
+
+        return res.json({
+          success: true,
+          blocked_by_me: blockedByMe,
+          interaction_allowed: results.length === 0
+        });
+
+      }
+    );
+
+  }
+);
+
 
 ///// Report a problem route 
 app.get("/api/report/messages", (req, res) => {
