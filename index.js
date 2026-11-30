@@ -1849,6 +1849,45 @@ app.put("/api/admin/products/:id/status", (req, res) => {
 
 
 
+
+// ==========================================
+// TWO-WAY USER BLOCKING HELPERS
+// ==========================================
+
+function getBlockViewerId(req) {
+  const user = req.session?.user;
+
+  if (!user || user.role !== "user") {
+    return 0;
+  }
+
+  const id = Number(user.id);
+
+  return Number.isSafeInteger(id) && id > 0
+    ? id
+    : 0;
+}
+
+function blockedUserFilter(ownerColumn) {
+  return `
+    AND NOT EXISTS (
+      SELECT 1
+      FROM blocked_users AS bu
+      WHERE
+        (
+          bu.blocker_id = ?
+          AND bu.blocked_user_id = ${ownerColumn}
+        )
+        OR
+        (
+          bu.blocker_id = ${ownerColumn}
+          AND bu.blocked_user_id = ?
+        )
+    )
+  `;
+}
+
+
 ///// Index Display
 app.get("/api/products", (req, res) => {
  const { category, subcategory, search, region, district, brand } = req.query;
@@ -1933,7 +1972,15 @@ app.get("/api/products", (req, res) => {
     WHERE status = 'approved'
   `;
 
-  const values = [];
+ const values = [];
+
+const viewerId = getBlockViewerId(req);
+
+if (viewerId > 0) {
+  sql += blockedUserFilter("products.posted_by");
+
+  values.push(viewerId, viewerId);
+}
 
   function addLikeGroup(fields, words) {
     const conditions = [];
@@ -2171,6 +2218,19 @@ app.delete("/api/products/drafts/:id", (req, res) => {
 app.get("/api/products/:id", (req, res) => {
   const productId = req.params.id;
 
+
+  const viewerId = getBlockViewerId(req);
+
+const blockFilter = viewerId > 0
+  ? blockedUserFilter("p.posted_by")
+  : "";
+
+const queryValues = [productId];
+
+if (viewerId > 0) {
+  queryValues.push(viewerId, viewerId);
+}
+
   const sql = `
     SELECT 
       p.id,
@@ -2221,12 +2281,13 @@ app.get("/api/products/:id", (req, res) => {
 
     FROM products p
     LEFT JOIN users u ON p.posted_by = u.id
-    WHERE p.id = ? 
-    AND p.status = 'approved'
-    LIMIT 1
+WHERE p.id = ?
+AND p.status = 'approved'
+${blockFilter}
+LIMIT 1
   `;
 
-  db.query(sql, [productId], (err, results) => {
+db.query(sql, queryValues, (err, results) => {
     if (err) {
       console.error("Fetch product details error:", err);
       return res.status(500).json({
@@ -2252,6 +2313,18 @@ app.get("/api/products/:id", (req, res) => {
 app.get("/api/sellers/:sellerId/products", (req, res) => {
   const sellerId = req.params.sellerId;
 
+  const viewerId = getBlockViewerId(req);
+
+const blockFilter = viewerId > 0
+  ? blockedUserFilter("users.id")
+  : "";
+
+const sellerValues = [sellerId];
+
+if (viewerId > 0) {
+  sellerValues.push(viewerId, viewerId);
+}
+
   const sellerSql = `
     SELECT 
       id,
@@ -2261,12 +2334,13 @@ app.get("/api/sellers/:sellerId/products", (req, res) => {
       status,
       created_at
     FROM users
-    WHERE id = ?
-    LIMIT 1
+WHERE id = ?
+${blockFilter}
+LIMIT 1
   `;
 
-  db.query(sellerSql, [sellerId], (sellerErr, sellerRows) => {
-    if (sellerErr) {
+db.query(sellerSql, sellerValues, (sellerErr, sellerRows) => {
+  if (sellerErr) {
       console.error("Fetch seller error:", sellerErr);
       return res.status(500).json({
         success: false,
@@ -5340,16 +5414,49 @@ app.post("/api/products/:id/price-offer", (req, res) => {
       `Suggested Price: GH₵${Number(suggested_amount).toFixed(2)}` +
       `${message ? `\nMessage: ${message}` : ""}`;
 
-    const insertSql = `
-      INSERT INTO product_messages
-      (product_id, sender_id, receiver_id, message, status, read_status)
-      VALUES (?, ?, ?, ?, 'sent', 'unread')
-    `;
+   
+const insertSql = `
+  INSERT INTO product_messages
+  (
+    product_id,
+    sender_id,
+    receiver_id,
+    message,
+    status,
+    read_status
+  )
+  SELECT ?, ?, ?, ?, 'sent', 'unread'
+  WHERE NOT EXISTS (
+    SELECT 1
+    FROM blocked_users
+    WHERE
+      (
+        blocker_id = ?
+        AND blocked_user_id = ?
+      )
+      OR
+      (
+        blocker_id = ?
+        AND blocked_user_id = ?
+      )
+  )
+`;
 
-    db.query(
-      insertSql,
-      [productId, buyerId, sellerId, offerMessage],
-      (insertErr) => {
+   db.query(
+  insertSql,
+  [
+    productId,
+    buyerId,
+    sellerId,
+    offerMessage,
+
+    buyerId,
+    sellerId,
+
+    sellerId,
+    buyerId
+  ],
+  (insertErr, result) => {
         if (insertErr) {
           console.error("Insert price suggestion message error:", insertErr);
           return res.status(500).json({
@@ -5358,10 +5465,18 @@ app.post("/api/products/:id/price-offer", (req, res) => {
           });
         }
 
-        res.json({
-          success: true,
-          message: "Price suggestion sent to seller."
-        });
+      if (result.affectedRows === 0) {
+  return res.status(403).json({
+    success: false,
+    code: "USER_BLOCKED",
+    message: "Price suggestions are unavailable between these accounts."
+  });
+}
+
+res.json({
+  success: true,
+  message: "Price suggestion sent to seller."
+});
       }
     );
   });
@@ -5370,59 +5485,147 @@ app.post("/api/products/:id/price-offer", (req, res) => {
 
 app.post("/api/product-message/send", (req, res) => {
   if (!req.session.user) {
-    return res.status(401).json({ success: false, message: "Please login first." });
+    return res.status(401).json({
+      success: false,
+      message: "Please login first."
+    });
   }
 
   const senderId = req.session.user.id;
-  const { product_id, receiver_id, message } = req.body;
 
-  if (!product_id || !message || message.trim() === "") {
+  const {
+    product_id,
+    receiver_id,
+    message
+  } = req.body;
+
+  if (
+    !product_id ||
+    typeof message !== "string" ||
+    message.trim() === ""
+  ) {
     return res.status(400).json({
       success: false,
       message: "Product and message are required."
     });
   }
 
-  db.query("SELECT posted_by FROM products WHERE id = ? LIMIT 1", [product_id], (err, rows) => {
-    if (err || rows.length === 0) {
-      return res.status(404).json({ success: false, message: "Product not found." });
-    }
+  db.query(
+    "SELECT posted_by FROM products WHERE id = ? LIMIT 1",
+    [product_id],
+    (err, rows) => {
 
-    const productOwnerId = rows[0].posted_by;
-    let finalReceiverId = receiver_id;
-
-    if (!finalReceiverId) {
-      finalReceiverId = productOwnerId;
-    }
-
-    if (Number(finalReceiverId) === Number(senderId)) {
-      return res.status(400).json({
-        success: false,
-        message: "You cannot send a message to yourself."
-      });
-    }
-
-    const sql = `
-      INSERT INTO product_messages
-      (product_id, sender_id, receiver_id, message)
-      VALUES (?, ?, ?, ?)
-    `;
-
-    db.query(sql, [product_id, senderId, finalReceiverId, message.trim()], (insertErr) => {
-      if (insertErr) {
-        console.error("Product message error:", insertErr);
-        return res.status(500).json({
+      if (err || rows.length === 0) {
+        return res.status(404).json({
           success: false,
-          message: "Failed to send message."
+          message: "Product not found."
         });
       }
 
-      res.json({
-        success: true,
-        message: "Message sent successfully."
-      });
-    });
-  });
+      const productOwnerId = Number(rows[0].posted_by);
+
+      let finalReceiverId = Number(
+        receiver_id || productOwnerId
+      );
+
+      if (
+        !Number.isSafeInteger(finalReceiverId) ||
+        finalReceiverId <= 0
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid receiver."
+        });
+      }
+
+      if (finalReceiverId === Number(senderId)) {
+        return res.status(400).json({
+          success: false,
+          message: "You cannot send a message to yourself."
+        });
+      }
+
+      // Ensure the conversation involves the product owner
+      if (
+        Number(senderId) !== productOwnerId &&
+        finalReceiverId !== productOwnerId
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: "Invalid product conversation."
+        });
+      }
+
+      // Insert only when neither user has blocked the other
+      const sql = `
+        INSERT INTO product_messages
+        (
+          product_id,
+          sender_id,
+          receiver_id,
+          message
+        )
+        SELECT ?, ?, ?, ?
+        WHERE NOT EXISTS (
+          SELECT 1
+          FROM blocked_users
+          WHERE
+            (
+              blocker_id = ?
+              AND blocked_user_id = ?
+            )
+            OR
+            (
+              blocker_id = ?
+              AND blocked_user_id = ?
+            )
+        )
+      `;
+
+      db.query(
+        sql,
+        [
+          product_id,
+          senderId,
+          finalReceiverId,
+          message.trim(),
+
+          senderId,
+          finalReceiverId,
+
+          finalReceiverId,
+          senderId
+        ],
+        (insertErr, result) => {
+
+          if (insertErr) {
+            console.error(
+              "Product message error:",
+              insertErr
+            );
+
+            return res.status(500).json({
+              success: false,
+              message: "Failed to send message."
+            });
+          }
+
+          if (result.affectedRows === 0) {
+            return res.status(403).json({
+              success: false,
+              code: "USER_BLOCKED",
+              message: "Messaging is unavailable between these accounts."
+            });
+          }
+
+          res.json({
+            success: true,
+            message: "Message sent successfully."
+          });
+        }
+      );
+    }
+  );
 });
 
 
@@ -6152,11 +6355,28 @@ app.get("/api/admin/payments-overview", (req, res) => {
 
 
 app.get("/api/product-details/:id", (req, res) => {
-  const productId = req.params.id;
+ const productId = req.params.id;
+const viewerId = getBlockViewerId(req);
 
-  db.query(
-    "SELECT * FROM products WHERE id = ? LIMIT 1",
-    [productId],
+const blockFilter = viewerId > 0
+  ? blockedUserFilter("products.posted_by")
+  : "";
+
+const values = [productId];
+
+if (viewerId > 0) {
+  values.push(viewerId, viewerId);
+}
+
+db.query(
+  `
+    SELECT *
+    FROM products
+    WHERE id = ?
+    ${blockFilter}
+    LIMIT 1
+  `,
+  values,
     (err, results) => {
       if (err) {
         console.error("Fetch product error:", err);
@@ -8871,11 +9091,28 @@ app.get("/api/products/:id/comments", (req, res) => {
 });
 
 
+
 app.get("/api/products/:id/related", (req, res) => {
   const productId = req.params.id;
+  const viewerId = getBlockViewerId(req);
+
+  const blockFilter = viewerId > 0
+    ? blockedUserFilter("products.posted_by")
+    : "";
+
+  const values = [
+    productId,
+    productId,
+    productId,
+    productId
+  ];
+
+  if (viewerId > 0) {
+    values.push(viewerId, viewerId);
+  }
 
   const sql = `
-    SELECT 
+    SELECT
       id,
       product_name,
       category,
@@ -8887,17 +9124,27 @@ app.get("/api/products/:id/related", (req, res) => {
     WHERE status = 'approved'
       AND id != ?
       AND (
-        category = (SELECT category FROM products WHERE id = ?)
-        OR region = (SELECT region FROM products WHERE id = ?)
-        OR product_name LIKE CONCAT('%', (SELECT product_name FROM products WHERE id = ?), '%')
+        category = (
+          SELECT category FROM products WHERE id = ?
+        )
+        OR region = (
+          SELECT region FROM products WHERE id = ?
+        )
+        OR product_name LIKE CONCAT(
+          '%',
+          (SELECT product_name FROM products WHERE id = ?),
+          '%'
+        )
       )
+      ${blockFilter}
     ORDER BY id DESC
     LIMIT 10
   `;
 
-  db.query(sql, [productId, productId, productId, productId], (err, results) => {
+  db.query(sql, values, (err, results) => {
     if (err) {
       console.error("Related products error:", err);
+
       return res.status(500).json({
         success: false,
         message: "Failed to load related products."
