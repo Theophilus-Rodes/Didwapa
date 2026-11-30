@@ -630,8 +630,12 @@
   </div>
 
   <div class="header">
-    <h1>User Report Center</h1>
-    <p>View complaints, support requests, and reply users directly from the admin dashboard.</p>
+  <h1>User Report Center</h1>
+<p>
+  Manage support requests, reported products,
+  reported users and user blocking activity
+  from the admin dashboard.
+</p>
   </div>
 
 <div class="report-tabs">
@@ -650,13 +654,12 @@
     ⚑ Product Reports
   </button>
 
-  <button
-    class="report-tab"
-    data-type="user"
-    onclick="switchReportType('user')">
-    👤 User Reports
-  </button>
-
+<button
+  class="report-tab"
+  data-type="blocks"
+  onclick="switchReportType('blocks')">
+  ⊘ Block Activity
+</button>
 </div>
 
 <div class="moderation-filter" id="moderationFilter" hidden>
@@ -669,6 +672,18 @@
     <option value="under_review">Under Review</option>
     <option value="resolved">Resolved</option>
     <option value="dismissed">Dismissed</option>
+  </select>
+
+</div>
+
+<div class="moderation-filter" id="blockActivityFilter" hidden>
+
+  <label for="blockStatusFilter">Block Activity</label>
+
+  <select id="blockStatusFilter" onchange="filterUsers()">
+    <option value="all">All Activity</option>
+    <option value="blocked">Blocked</option>
+    <option value="unblocked">Unblocked</option>
   </select>
 
 </div>
@@ -730,6 +745,8 @@ const searchInput = document.getElementById("searchInput");
 
 let allUsers = [];
 let allReports = [];
+let allBlockActivities = [];
+let selectedBlockActivityId = null;
 
 let selectedUserId = null;
 let selectedReportId = null;
@@ -851,10 +868,11 @@ async function checkAdminSession() {
     currentAdminRole = data.user.role;
 
     // Moderation is available to admins only
-    document.querySelectorAll(
-      '.report-tab[data-type="product"],' +
-      '.report-tab[data-type="user"]'
-    ).forEach(button => {
+  document.querySelectorAll(
+  '.report-tab[data-type="product"],' +
+  '.report-tab[data-type="user"],' +
+  '.report-tab[data-type="blocks"]'
+).forEach(button => {
 
       button.hidden = currentAdminRole !== "admin";
       button.style.display =
@@ -890,7 +908,7 @@ async function checkAdminSession() {
 async function switchReportType(type) {
 
   if (
-    !["support", "product", "user"].includes(type)
+    !["support", "product", "user", "blocks"].includes(type)
   ) return;
 
   if (
@@ -907,8 +925,9 @@ async function switchReportType(type) {
 
   requestVersion++;
 
-  selectedUserId = null;
-  selectedReportId = null;
+selectedUserId = null;
+selectedReportId = null;
+selectedBlockActivityId = null;
 
   searchInput.value = "";
   replyInput.value = "";
@@ -925,11 +944,21 @@ async function switchReportType(type) {
 
   const isSupport = type === "support";
 
+  const isBlocks = type === "blocks";
+
+document.getElementById(
+  "blockActivityFilter"
+).hidden = !isBlocks;
+
+document.getElementById(
+  "blockStatusFilter"
+).value = "all";
+
   replyArea.hidden = !isSupport;
 
-  document.getElementById(
-    "moderationFilter"
-  ).hidden = isSupport;
+document.getElementById(
+  "moderationFilter"
+).hidden = isSupport || isBlocks;
 
   document.getElementById(
     "reportStatusFilter"
@@ -942,7 +971,9 @@ async function switchReportType(type) {
       ? "Support Conversations"
       : type === "product"
         ? "Reported Products"
-        : "Reported Users";
+    : type === "blocks"
+  ? "User Block Activity"
+  : "Reported Users";
 
   searchInput.placeholder =
     isSupport
@@ -979,11 +1010,35 @@ async function switchReportType(type) {
     <div class="empty">Loading...</div>
   `;
 
-  if (isSupport) {
-    await loadUsers();
-  } else {
-    await loadModerationReports();
-  }
+if (isSupport) {
+
+  await loadUsers();
+
+} else if (isBlocks) {
+
+  searchInput.placeholder = "Search name or user ID...";
+
+  chatUser.innerHTML = `
+    <div class="avatar">⊘</div>
+    <div>
+      <h3>Block Activity</h3>
+      <p>Select a record to view its details.</p>
+    </div>
+  `;
+
+  chatArea.innerHTML = `
+    <div class="empty">
+      No activity selected.
+    </div>
+  `;
+
+  await loadBlockActivities();
+
+} else {
+
+  await loadModerationReports();
+
+}
 }
 
 
@@ -1397,6 +1452,245 @@ function renderModerationReports(reports) {
 
 
 // ==========================================
+// USER BLOCK AND UNBLOCK ACTIVITY
+// ==========================================
+
+async function loadBlockActivities() {
+
+  if (
+    currentReportType !== "blocks" ||
+    currentAdminRole !== "admin"
+  ) return;
+
+  const version = requestVersion;
+
+  try {
+
+    const data = await apiRequest(
+      "/api/admin/block-activity"
+    );
+
+    if (version !== requestVersion) return;
+
+    allBlockActivities = data.activities || [];
+
+    filterUsers();
+
+    if (selectedBlockActivityId) {
+      selectBlockActivity(selectedBlockActivityId);
+    }
+
+  } catch (error) {
+
+    if (version !== requestVersion) return;
+
+    usersList.innerHTML = `
+      <div class="empty">
+        ${escapeHTML(error.message)}
+      </div>
+    `;
+
+  }
+}
+
+
+function blockActionBadge(action) {
+
+  const isBlocked = action === "blocked";
+
+  return `
+    <span class="report-status ${
+      isBlocked
+        ? "status-pending"
+        : "status-resolved"
+    }">
+      ${isBlocked ? "Blocked" : "Unblocked"}
+    </span>
+  `;
+}
+
+
+function renderBlockActivities(activities) {
+
+  if (!activities.length) {
+
+    usersList.innerHTML = `
+      <div class="empty">
+        No block activity found.
+      </div>
+    `;
+
+    return;
+  }
+
+  usersList.innerHTML = activities.map(item => {
+
+    const id = Number(item.id);
+
+    return `
+      <div
+        class="user-card ${
+          selectedBlockActivityId === id
+            ? "active"
+            : ""
+        }"
+        onclick="selectBlockActivity(${id})"
+      >
+
+        <strong>
+          ${escapeHTML(
+            item.blocker_name ||
+            `User #${item.blocker_id}`
+          )}
+        </strong>
+
+        ${blockActionBadge(item.action)}
+
+        <span>
+          ${item.action === "blocked"
+            ? "Blocked:"
+            : "Unblocked:"}
+
+          ${escapeHTML(
+            item.blocked_user_name ||
+            `User #${item.blocked_user_id}`
+          )}
+        </span>
+
+        <span>
+          ${escapeHTML(formatTime(item.created_at))}
+        </span>
+
+      </div>
+    `;
+
+  }).join("");
+
+}
+
+
+function selectBlockActivity(activityId) {
+
+  if (currentReportType !== "blocks") return;
+
+  const item = allBlockActivities.find(
+    activity =>
+      Number(activity.id) === Number(activityId)
+  );
+
+  if (!item) return;
+
+  selectedBlockActivityId = Number(activityId);
+
+  const isCurrentlyBlocked =
+    Number(item.is_currently_blocked) === 1;
+
+  chatUser.innerHTML = `
+    <div class="avatar">⊘</div>
+
+    <div>
+      <h3>Block Activity #${Number(item.id)}</h3>
+      <p>User safety activity record</p>
+    </div>
+  `;
+
+  chatArea.innerHTML = `
+
+    <div class="moderation-card">
+
+      <h3>Activity Information</h3>
+
+      ${blockActionBadge(item.action)}
+
+      <div class="moderation-grid">
+
+        <div class="moderation-field">
+          <small>Action Performed By</small>
+
+          <strong>
+            ${escapeHTML(
+              item.blocker_name || "Unknown user"
+            )}
+          </strong>
+        </div>
+
+        <div class="moderation-field">
+          <small>User ID</small>
+
+          <strong>
+            ${escapeHTML(item.blocker_id)}
+          </strong>
+        </div>
+
+        <div class="moderation-field">
+          <small>Affected User</small>
+
+          <strong>
+            ${escapeHTML(
+              item.blocked_user_name || "Unknown user"
+            )}
+          </strong>
+        </div>
+
+        <div class="moderation-field">
+          <small>Affected User ID</small>
+
+          <strong>
+            ${escapeHTML(item.blocked_user_id)}
+          </strong>
+        </div>
+
+        <div class="moderation-field">
+          <small>Action</small>
+
+          <strong>
+            ${item.action === "blocked"
+              ? "User Blocked"
+              : "User Unblocked"}
+          </strong>
+        </div>
+
+        <div class="moderation-field">
+          <small>Date and Time</small>
+
+          <strong>
+            ${escapeHTML(formatTime(item.created_at))}
+          </strong>
+        </div>
+
+        <div class="moderation-field">
+          <small>Current Block Status</small>
+
+          <strong style="color:${
+            isCurrentlyBlocked
+              ? "#dc2626"
+              : "#16a34a"
+          }">
+
+            ${isCurrentlyBlocked
+              ? "Active Block"
+              : "No Active Block"}
+
+          </strong>
+        </div>
+
+      </div>
+
+      <div class="moderation-message">
+        This is a historical user safety record.
+        The administrator can monitor this activity
+        without changing the user's blocking preference.
+      </div>
+
+    </div>
+  `;
+
+  filterUsers();
+
+}
+
+
+// ==========================================
 // SEARCH AND STATUS FILTER
 // ==========================================
 
@@ -1404,6 +1698,36 @@ function filterUsers() {
 
   const keyword =
     searchInput.value.trim().toLowerCase();
+
+    if (currentReportType === "blocks") {
+
+  const actionFilter = document.getElementById(
+    "blockStatusFilter"
+  ).value;
+
+  const filtered = allBlockActivities.filter(item => {
+
+    const text = [
+      item.id,
+      item.blocker_id,
+      item.blocked_user_id,
+      item.blocker_name,
+      item.blocked_user_name,
+      item.action
+    ].join(" ").toLowerCase();
+
+    const matchesAction =
+      actionFilter === "all" ||
+      item.action === actionFilter;
+
+    return text.includes(keyword) && matchesAction;
+
+  });
+
+  renderBlockActivities(filtered);
+
+  return;
+}
 
   if (currentReportType === "support") {
 
@@ -1815,14 +2139,18 @@ setInterval(async () => {
 
       await loadUsers();
 
-    } else {
+} else if (currentReportType === "blocks") {
 
-      // Refresh the report list without clearing
-      // the admin's unsaved moderation notes.
+  await loadBlockActivities();
 
-      await loadModerationReports();
+} else {
 
-    }
+  // Refresh the report list without clearing
+  // the admin's unsaved moderation notes.
+
+  await loadModerationReports();
+
+}
 
   } finally {
 

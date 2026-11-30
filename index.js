@@ -4007,6 +4007,99 @@ function requireModerationAdmin(req, res, next) {
 }
 
 
+
+// ==========================================
+// ADMIN - USER BLOCK AND UNBLOCK ACTIVITY
+// ==========================================
+
+app.get("/api/admin/block-activity", (req, res) => {
+
+  // Check administrator session
+  if (!req.session?.user) {
+    return res.status(401).json({
+      success: false,
+      message: "Please login as an administrator."
+    });
+  }
+
+  // Only administrators can view block activity
+  if (req.session.user.role !== "admin") {
+    return res.status(403).json({
+      success: false,
+      message: "Administrator access required."
+    });
+  }
+
+  const sql = `
+    SELECT
+      a.id,
+      a.blocker_id,
+      a.blocked_user_id,
+      a.action,
+      a.created_at,
+
+      CONCAT_WS(
+        ' ',
+        blocker.firstname,
+        blocker.lastname
+      ) AS blocker_name,
+
+      CONCAT_WS(
+        ' ',
+        blocked.firstname,
+        blocked.lastname
+      ) AS blocked_user_name,
+
+      CASE
+        WHEN EXISTS (
+          SELECT 1
+          FROM blocked_users b
+          WHERE b.blocker_id = a.blocker_id
+            AND b.blocked_user_id = a.blocked_user_id
+        )
+        THEN 1
+        ELSE 0
+      END AS is_currently_blocked
+
+    FROM user_block_activity a
+
+    LEFT JOIN users blocker
+      ON blocker.id = a.blocker_id
+
+    LEFT JOIN users blocked
+      ON blocked.id = a.blocked_user_id
+
+    ORDER BY
+      a.created_at DESC,
+      a.id DESC
+  `;
+
+  db.query(sql, (err, results) => {
+
+    if (err) {
+
+      console.error(
+        "Admin block activity error:",
+        err
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to load user block activity."
+      });
+
+    }
+
+    return res.json({
+      success: true,
+      activities: results
+    });
+
+  });
+
+});
+
+
 // ==========================================
 // GET PRODUCT AND USER REPORTS
 // ==========================================
